@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Echoes of the Aether - Stabilized Edition</title>
+    <style>
+        body { margin: 0; background: #020617; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Courier New', Courier, monospace; }
+        canvas { background: #0f172a; border: 2px solid #334155; border-radius: 8px; box-shadow: 0 0 50px rgba(56, 189, 248, 0.1); }
+.touch-controls {
+    position: absolute; bottom: 10px; width: 100%; display: flex; justify-content: space-between; padding: 0 20px;
+    pointer-events: none; /* disables clicks when hidden */
+    visibility: hidden; /* hidden by default, only shown on touch devices */
+}
+.touch-controls button {
+    width: 60px; height: 60px; border-radius: 50%; border: none; background: rgba(255,255,255,0.2); color: white;
+    font-size: 20px; pointer-events: all;
+}
+.touch-controls button:active { background: rgba(255,255,255,0.5); }
+.right-controls { display: flex; gap: 10px; }
+.left-controls { display: flex; gap: 10px; }
+    </style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="450"></canvas>
+<!-- Mobile touch buttons -->
+<div class="touch-controls" id="mobileControls">
+    <div class="left-controls">
+        <button id="leftBtn">◀</button>
+        <button id="rightBtn">▶</button>
+    </div>
+    <div class="right-controls">
+        <button id="jumpBtn">▲</button>
+        <button id="blastBtn">●</button>
+        <button id="freqBtn">f</button>
+    </div>
+</div>
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+// --- SHOW BUTTONS ONLY ON MOBILE ---
+const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+function handleKeyPress(code, isPressed) {
+    keyState[code] = isPressed;
+    if (isPressed) {
+        if (code === 'ArrowUp' && player.jumpCount < 2) {
+            player.vy = player.jumpPower;
+            player.jumpCount++;
+            player.stretchY = 1.4;
+            player.stretchX = 0.7;
+        }
+        if (code === 'Space' && !blast.active) blast.isCharging = true;
+        if (code === 'ShiftLeft' || code === 'ShiftRight') {
+            player.frequency = player.frequency === 'blue' ? 'yellow' : 'blue';
+            player.color = player.frequency === 'blue' ? '#38bdf8' : '#fbbf24';
+        }
+    } else {
+        if (code === 'Space' && blast.isCharging) {
+            blast.isCharging = false;
+            blast.active = true;
+            blast.radius = 0;
+            shake = 2 + (blast.charge * 6);
+            let finalPower = 4 + (blast.charge * 11);
+
+            boxes.forEach(b => {
+                let dx = (player.x + 14) - (b.x + 20),
+                    dy = (player.y + 14) - (b.y + 20);
+                if (Math.sqrt(dx*dx + dy*dy) < blast.maxRadius && player.frequency === b.color) {
+                    b.vx = (player.x < b.x) ? finalPower : -finalPower;
+                    b.vy = -(finalPower * 0.8);
+                }
+            });
+            blast.charge = 0;
+        }
+    }
+}
+if (isMobile) document.getElementById('mobileControls').style.visibility = 'visible';
+    let gameState = 'title';
+    let currentLevel = 1;
+    let health = 3;
+    let shake = 0, pulseTime = 0, frameCount = 0;
+    let particles = [], trail = [], deco = [], wells = [];
+
+    const gravity = 0.45, friction = 0.8;
+    const player = { x: 50, y: 100, w: 28, h: 28, vx: 0, vy: 0, speed: 1.1, jumpPower: -11, grounded: false, jumpCount: 0, color: '#38bdf8', frequency: 'blue', facing: 1, stretchX: 1, stretchY: 1 };
+
+    let boxes = [], platforms = [], spikes = [], plates = [], gates = [];
+    let goal = { x: 700, y: 300, w: 60, h: 50 };
+    
+    let blast = { active: false, radius: 0, maxRadius: 100, charge: 0, isCharging: false };
+
+    const LORE_SHARDS = [
+        "",
+        "HOLD SPACE TO CHARGE. RELEASE TO BLAST.",
+        "SHIFT FREQUENCY TO MATCH THE YELLOW ARTIFACTS.",
+        "PRESSURE PLATES NOW HAVE A SHORT DELAY.",
+        "SYNCHRONIZE THE PLATFORM TO RIDE THE CURRENT.",
+        "TWO CORES. ONE GATE. STABILIZE THE ISLE.",
+        "GRAVITY WELLS CAPTURE CORES. DON'T OVER-BLAST.",
+        "A FRAGILE PATH. TIMING IS EVERYTHING.",
+        "AIRLOCK SEQUENCING: JUGGLE THE CORES.",
+        "USE THE WELLS TO SLINGSHOT THE CORE.",
+        "THE FINAL ASCENT. STABILIZE THE HEART."
+    ];
+
+    function initLevel(lv) {
+        particles = []; trail = []; boxes = []; plates = []; gates = []; spikes = []; deco = []; wells = [];
+        blast.isCharging = false; blast.charge = 0; 
+        for(let i=0; i<15; i++) deco.push({ x: Math.random()*800, y: Math.random()*400, w: Math.random()*40+20, h: Math.random()*100+50, s: Math.random()*0.2+0.1, op: Math.random()*0.15+0.05 });
+
+        if (lv === 1) {
+            platforms = [{x: 0, y: 350, w: 500, h: 100}, {x: 650, y: 350, w: 150, h: 100}];
+            boxes = [{x: 200, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'blue'}];
+            goal = { x: 700, y: 300, w: 60, h: 50 };
+        } 
+        else if (lv === 2) {
+            platforms = [{x: 0, y: 400, w: 180, h: 50}, {x: 220, y: 360, w: 120, h: 15, type: 'crumble', timer: 0}, {x: 380, y: 320, w: 120, h: 15, type: 'crumble', timer: 0}, {x: 580, y: 350, w: 220, h: 100}];
+            boxes = [{x: 40, y: 350, w: 40, h: 40, vx: 0, vy: 0, color: 'yellow'}];
+            goal = { x: 700, y: 300, w: 60, h: 50 };
+            spikes = [{x: 180, y: 440, w: 400}];
+        } 
+        else if (lv === 3) {
+            platforms = [{x: 0, y: 350, w: 600, h: 100}, {x: 700, y: 350, w: 100, h: 100}];
+            boxes = [{x: 80, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'blue'}];
+            plates = [{x: 450, y: 345, w: 60, h: 6, active: false, delay: 0}]; 
+            gates = [{x: 650, y: 0, w: 15, h: 350, active: true}]; 
+            goal = { x: 720, y: 300, w: 60, h: 50 };
+        }
+        else if (lv === 4) {
+            platforms = [{x: 0, y: 350, w: 150, h: 100}, {x: 250, y: 300, w: 160, h: 20, type: 'moving', startX: 200, endX: 520, dir: 1, sync: 'blue'}, {x: 650, y: 350, w: 150, h: 100}];
+            boxes = [{x: 50, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'blue'}];
+            goal = { x: 700, y: 300, w: 60, h: 50 };
+            spikes = [{x: 150, y: 440, w: 500}];
+        }
+        else if (lv === 5) {
+            platforms = [{x: 0, y: 350, w: 200, h: 100}, {x: 300, y: 350, w: 200, h: 100}, {x: 650, y: 350, w: 150, h: 100}];
+            boxes = [{x: 30, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'blue'}, {x: 100, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'yellow'}];
+            plates = [{x: 370, y: 345, w: 60, h: 6, active: false, delay: 0}];
+            gates = [{x: 600, y: 0, w: 15, h: 350, active: true}];
+            goal = { x: 700, y: 300, w: 60, h: 50 };
+            spikes = [{x: 200, y: 440, w: 100}, {x: 500, y: 440, w: 150}];
+        }
+        else if (lv === 6) {
+            platforms = [{x: 0, y: 350, w: 150, h: 100}, {x: 650, y: 350, w: 150, h: 100}];
+            boxes = [{x: 30, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'blue'}];
+            wells = [{x: 400, y: 220, r: 160, strength: 0.8}]; 
+            goal = { x: 700, y: 300, w: 60, h: 50 };
+            spikes = [{x: 150, y: 440, w: 500}];
+        }
+        else if (lv === 7) {
+            platforms = [{x: 0, y: 350, w: 100, h: 100}, {x: 150, y: 300, w: 80, h: 15, type: 'crumble', timer: 0}, {x: 300, y: 250, w: 100, h: 20, type: 'moving', startX: 250, endX: 450, dir: 1, sync: 'yellow'}, {x: 550, y: 300, w: 80, h: 15, type: 'crumble', timer: 0}, {x: 700, y: 350, w: 100, h: 100}];
+            boxes = [{x: 20, y: 300, w: 40, h: 40, vx: 0, vy: 0, color: 'yellow'}];
+            goal = { x: 720, y: 300, w: 60, h: 50 };
+            spikes = [{x: 100, y: 440, w: 600}];
+        }
+        else if (lv === 8) {
+            platforms = [{x:0, y:350, w:150, h:100}, {x:250, y:350, w:150, h:100}, {x:500, y:350, w:150, h:100}, {x:700, y:350, w:100, h:100}];
+            boxes = [{x:30, y:300, w:40, h:40, color:'blue'}, {x:280, y:300, w:40, h:40, color:'yellow'}];
+            plates = [{x:100, y:345, w:40, h:6}, {x:350, y:345, w:40, h:6}];
+            gates = [{x:200, y:0, w:10, h:350, active:true}, {x:450, y:0, w:10, h:350, active:true}];
+            goal = { x: 720, y: 300, w: 60, h: 50 };
+        }
+        else if (lv === 9) {
+            platforms = [{x:0, y:200, w:100, h:20}, {x:700, y:200, w:100, h:20}];
+            boxes = [{x:20, y:150, w:40, h:40, color:'blue'}];
+            wells = [{x:400, y:225, r:180, strength:0.85}];
+            spikes = [{x:0, y:440, w:800}];
+            goal = { x: 710, y: 150, w: 60, h: 50 };
+        }
+        else if (lv === 10) {
+            platforms = [{x:350, y:400, w:100, h:20}, {x:100, y:180, w:600, h:15, type:'moving', startX:100, endX:100, dir:0, sync:'blue'}];
+            boxes = [{x:380, y:350, w:40, h:40, color:'blue'}];
+            goal = { x: 370, y: 50, w: 60, h: 50 };
+            spikes = [{x:0, y:440, w:350}, {x:450, y:440, w:350}];
+        }
+        player.x = 50; player.y = 100; player.vx = 0; player.vy = 0;
+    }
+
+    const keyState = {};
+    window.addEventListener('keydown', e => {
+        keyState[e.code] = true;
+        if (gameState === 'title') gameState = 'play', initLevel(1);
+        else if (gameState === 'victory' || gameState === 'gameover') location.reload();
+        
+        if (gameState === 'play') {
+            if (e.code === 'KeyR') initLevel(currentLevel);
+            if (e.code === 'ArrowUp' && player.jumpCount < 2) {
+                player.vy = player.jumpPower; player.jumpCount++;
+                player.stretchY = 1.4; player.stretchX = 0.7;
+            }
+            if (e.code === 'Space' && !blast.active) {
+                blast.isCharging = true;
+            }
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+                player.frequency = player.frequency === 'blue' ? 'yellow' : 'blue';
+                player.color = player.frequency === 'blue' ? '#38bdf8' : '#fbbf24';
+            }
+        }
+    });
+
+    window.addEventListener('keyup', e => {
+        keyState[e.code] = false;
+        if (e.code === 'Space' && blast.isCharging) {
+            blast.isCharging = false;
+            blast.active = true;
+            blast.radius = 0;
+            shake = 2 + (blast.charge * 6);
+            let finalPower = 4 + (blast.charge * 11);
+
+            boxes.forEach(b => {
+                let dx = (player.x + 14) - (b.x + 20), dy = (player.y + 14) - (b.y + 20);
+                if (Math.sqrt(dx*dx + dy*dy) < blast.maxRadius && player.frequency === b.color) {
+                    b.vx = (player.x < b.x) ? finalPower : -finalPower; 
+                    b.vy = -(finalPower * 0.8);
+                }
+            });
+            blast.charge = 0;
+        }
+    });
+if (isMobile) {
+    const activeTouches = {};
+
+    const bindButton = (btnId, key) => {
+        const btn = document.getElementById(btnId);
+        btn.addEventListener('touchstart', e => {
+            e.preventDefault();
+            activeTouches[e.target.id] = true;
+            handleKeyPress(key, true);
+        }, { passive: false });
+
+        btn.addEventListener('touchend', e => {
+            e.preventDefault();
+            delete activeTouches[e.target.id];
+            handleKeyPress(key, false);
+        }, { passive: false });
+
+        btn.addEventListener('touchcancel', e => {
+            e.preventDefault();
+            delete activeTouches[e.target.id];
+            handleKeyPress(key, false);
+        }, { passive: false });
+    }
+
+    bindButton('leftBtn', 'ArrowLeft');
+    bindButton('rightBtn', 'ArrowRight');
+    bindButton('jumpBtn', 'ArrowUp');
+    bindButton('blastBtn', 'Space');
+    bindButton('freqBtn', 'ShiftLeft');
+
+    // Prevent page scrolling when touching controls
+    document.getElementById('mobileControls').addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+}
+    function gameLoop() {
+        frameCount++;
+        if (gameState === 'play') {
+            if (keyState['ArrowRight']) { player.vx += player.speed; player.facing = 1; }
+            if (keyState['ArrowLeft']) { player.vx -= player.speed; player.facing = -1; }
+            player.vx *= friction; player.vy += gravity;
+            player.x += player.vx; player.y += player.vy;
+            player.stretchX += (1 - player.stretchX) * 0.2;
+            player.stretchY += (1 - player.stretchY) * 0.2;
+
+            if (blast.isCharging && blast.charge < 1) {
+                blast.charge += 0.02;
+            }
+
+            // Player Well Physics
+            wells.forEach(w => {
+                let dx = w.x - (player.x + player.w/2), dy = w.y - (player.y + player.h/2);
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist < w.r) {
+                    let force = (1 - dist/w.r) * w.strength;
+                    player.vx += (dx/dist) * force;
+                    player.vy += (dy/dist) * force;
+                }
+            });
+
+            platforms.forEach(p => {
+                if (p.type === 'moving') {
+                    if (player.frequency === p.sync) {
+                        p.x += p.dir * 2.5;
+                        if (p.x > p.endX || p.x < p.startX) p.dir *= -1;
+                    }
+                    if (player.grounded && player.y + player.h === p.y && player.x + player.w > p.x && player.x < p.x + p.w) {
+                        if (player.frequency === p.sync) player.x += p.dir * 2.5;
+                    }
+                }
+            });
+
+            boxes.forEach(b => { 
+                let inWell = false;
+                wells.forEach(w => {
+                    let dx = w.x - (b.x + b.w/2), dy = w.y - (b.y + b.h/2);
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist < w.r) {
+                        let force = (1 - dist/w.r) * w.strength;
+                        b.vx += (dx/dist) * force;
+                        b.vy += (dy/dist) * force;
+                        // NEW: Added Damping while inside well to prevent slingshotting
+                        b.vx *= 0.95;
+                        b.vy *= 0.95;
+                        inWell = true;
+                    }
+                });
+
+                let dynamicFriction = inWell ? 0.99 : 0.94;
+                b.vx *= dynamicFriction; b.vy += gravity; b.x += b.vx; b.y += b.vy; 
+
+                let dG = Math.sqrt(Math.pow((b.x+20)-(goal.x+30), 2) + Math.pow((b.y+20)-(goal.y+25), 2));
+                if (dG < 60) {
+                    b.x += (goal.x+10-b.x)*0.1; b.y += (goal.y-10-b.y)*0.1;
+                    if (dG < 15) { currentLevel++; if (currentLevel > 10) gameState = 'victory'; else initLevel(currentLevel); }
+                }
+                if (b.y > 600) initLevel(currentLevel);
+                platforms.forEach(p => {
+                    if (p.type === 'moving' && Math.abs((b.y+b.h) - p.y) < 5 && b.x + b.w > p.x && b.x < p.x + p.w) {
+                        b.y = p.y - b.h; b.vy = 0;
+                        if (player.frequency === p.sync) b.x += p.dir * 2.5;
+                    }
+                });
+            });
+
+            player.grounded = false;
+            let solids = [...platforms, ...gates.filter(g => g.active)];
+            solids.forEach(s => {
+                if (player.vy > 0 && player.x+player.w > s.x && player.x < s.x+s.w && player.y+player.h <= s.y+player.vy+2 && player.y+player.h >= s.y) {
+                    player.grounded = true; player.vy = 0; player.y = s.y-player.h; player.jumpCount = 0;
+                    if (s.type === 'crumble') s.timer++;
+                }
+                if (player.x + player.w > s.x && player.x < s.x + s.w && player.y + player.h > s.y && player.y < s.y + s.h) {
+                    if (player.vx > 0) { player.x = s.x - player.w; player.vx = 0; }
+                    else if (player.vx < 0) { player.x = s.x + s.w; player.vx = 0; }
+                }
+                boxes.forEach(b => { 
+                    if (b.vy > 0 && b.x+b.w > s.x && b.x < s.x+s.w && b.y+b.h <= s.y+b.vy+2 && b.y+b.h >= s.y) { b.vy = 0; b.y = s.y-b.h; } 
+                    if (b.x + b.w > s.x && b.x < s.x + s.w && b.y + b.h > s.y && b.y < s.y + s.h) {
+                        if (b.vx > 0) { b.x = s.x - b.w; b.vx *= -0.5; }
+                        else if (b.vx < 0) { b.x = s.x + s.w; b.vx *= -0.5; }
+                    }
+                });
+            });
+
+            platforms = platforms.filter(p => p.type !== 'crumble' || p.timer < 60);
+            plates.forEach((p, i) => {
+                let pr = false;
+                boxes.forEach(b => { if (b.x+b.w > p.x && b.x < p.x+p.w && Math.abs(b.y+b.h - p.y) < 15) pr = true; });
+                if (pr) p.delay = 120;
+                if (p.delay > 0) { p.active = true; p.delay--; } else { p.active = false; }
+                if (gates[i]) gates[i].active = !p.active;
+            });
+            
+            spikes.forEach(s => { if (player.x+player.w > s.x && player.x < s.x+s.w && player.y+player.h > s.y) { health--; if (health<=0) gameState='gameover'; else initLevel(currentLevel); } });
+            if (player.y > 600) { health--; if (health<=0) gameState='gameover'; else initLevel(currentLevel); }
+            if (blast.active) { blast.radius += 8; if (blast.radius > blast.maxRadius) blast.active = false; }
+            if (shake > 0) shake--;
+            pulseTime += 0.05;
+        }
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function draw() {
+        ctx.save();
+        if (shake > 0) ctx.translate(Math.random()*shake-shake/2, Math.random()*shake-shake/2);
+        ctx.clearRect(0,0,800,450);
+
+        if (gameState === 'title') {
+            ctx.fillStyle = "#38bdf8"; ctx.font = "bold 40px Courier New"; ctx.textAlign = "center";
+            ctx.fillText("ECHOES OF THE AETHER", 400, 200);
+            ctx.font = "16px Courier New"; ctx.fillText("PRESS ANY KEY TO START", 400, 260);
+        } 
+        else if (gameState === 'play') {
+           deco.forEach(d => { ctx.fillStyle = `rgba(56, 189, 248, ${d.op})`; ctx.fillRect(d.x - (player.x * d.s), d.y, d.w, d.h); });
+
+            ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "italic 14px Courier New"; ctx.textAlign = "center";
+            ctx.fillText(LORE_SHARDS[currentLevel], 400, 80);
+
+            wells.forEach(w => {
+                ctx.beginPath(); ctx.arc(w.x, w.y, w.r * (0.5 + Math.sin(pulseTime)*0.1), 0, Math.PI*2);
+                ctx.strokeStyle = "rgba(168, 85, 247, 0.4)"; ctx.lineWidth = 3; ctx.stroke();
+            });
+
+            platforms.forEach(p => { 
+                ctx.fillStyle = p.type === 'moving' ? '#334155' : (p.type === 'crumble' ? '#475569' : '#1e293b'); 
+                ctx.fillRect(p.x, p.y, p.w, p.h); 
+                ctx.fillStyle = p.type === 'moving' ? '#38bdf8' : (p.type === 'crumble' ? '#94a3b8' : '#059669'); 
+                ctx.fillRect(p.x, p.y, p.w, 6); 
+            });
+            
+            gates.forEach(g => {
+                if (g.active) {
+                    ctx.save(); ctx.shadowBlur = 15; ctx.shadowColor = "#f43f5e";
+                    ctx.fillStyle = "rgba(244, 63, 94, 0.3)"; ctx.fillRect(g.x, g.y, g.w, g.h);
+                    ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 2;
+                    for (let i = 0; i < g.h; i += 20) { if (Math.random() > 0.2) { ctx.beginPath(); ctx.moveTo(g.x, g.y + i); ctx.lineTo(g.x + g.w, g.y + i); ctx.stroke(); } }
+                    ctx.restore();
+                }
+            });
+            
+            ctx.fillStyle = '#334155'; ctx.fillRect(goal.x, goal.y, goal.w, goal.h); 
+            ctx.shadowBlur = Math.sin(pulseTime)*10+15; ctx.shadowColor = '#f59e0b'; ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(goal.x+30, goal.y+10, 8, 0, Math.PI*2); ctx.fill(); ctx.shadowBlur = 0;
+            
+            plates.forEach(p => { ctx.fillStyle = p.active ? '#10b981' : '#475569'; ctx.fillRect(p.x, p.y, p.w, p.h); });
+            ctx.fillStyle = '#f43f5e'; spikes.forEach(s => { for(let i=0; i<s.w; i+=10) { ctx.beginPath(); ctx.moveTo(s.x+i, s.y+10); ctx.lineTo(s.x+i+5, s.y); ctx.lineTo(s.x+i+10, s.y+10); ctx.fill(); } });
+            
+            boxes.forEach(b => { 
+                let coreColor = b.color === 'blue' ? '#38bdf8' : '#fbbf24'; ctx.fillStyle = '#475569'; ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.shadowBlur = 15; ctx.shadowColor = coreColor; ctx.fillStyle = coreColor; ctx.fillRect(b.x+10, b.y+10, b.w-20, b.h-20); ctx.shadowBlur = 0;
+            });
+
+            ctx.save(); ctx.translate(player.x+player.w/2, player.y+player.h/2); ctx.scale(player.stretchX*player.facing, player.stretchY);
+            ctx.shadowBlur = 15; ctx.shadowColor = player.color; ctx.fillStyle = player.color; ctx.beginPath(); ctx.roundRect(-player.w/2, -player.h/2, player.w, player.h, 6); ctx.fill();
+            
+            if (blast.isCharging) {
+                ctx.beginPath();
+                ctx.arc(0, 0, 25, -Math.PI/2, (-Math.PI/2) + (Math.PI * 2 * blast.charge));
+                ctx.strokeStyle = "white";
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            }
+
+            ctx.shadowBlur = 0; ctx.fillStyle = "white"; ctx.fillRect(4,-8,6,4); ctx.fillRect(-8,-8,4,4); ctx.restore();
+
+            if (blast.active) { ctx.beginPath(); ctx.arc(player.x+14, player.y+14, blast.radius, 0, Math.PI*2); ctx.strokeStyle = player.color; ctx.lineWidth = 3; ctx.globalAlpha = 1 - blast.radius/100; ctx.stroke(); ctx.globalAlpha = 1; }
+          ctx.fillText(`LEVEL ${currentLevel} | SYNC: ${player.frequency.toUpperCase()} | LIFE: ${"❤".repeat(health)}`, 20, 30);
+        }
+        else if (gameState === 'victory') { 
+            ctx.fillStyle = "#fbbf24"; ctx.font = "bold 30px Courier New"; ctx.textAlign = "center"; ctx.fillText("HARMONY ACHIEVED", 400, 200); 
+            ctx.font = "14px Courier New"; ctx.fillStyle = "white"; ctx.fillText("THE HEART IS STABLE. THE AETHER IS CALM.", 400, 240); 
+        }
+        else if (gameState === 'gameover') { ctx.fillStyle = "#f43f5e"; ctx.font = "bold 30px Courier New"; ctx.textAlign = "center"; ctx.fillText("SIGNAL LOST", 400, 200); ctx.font = "14px Courier New"; ctx.fillStyle = "white"; ctx.fillText("PRESS ANY KEY TO REATTEMPT SYNC", 400, 250); }
+        ctx.restore();
+    }
+    gameLoop();
+</script>
+</body>
+</html>
